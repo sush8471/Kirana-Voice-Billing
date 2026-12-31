@@ -9,101 +9,95 @@ import {
   seedSampleProductsIfEmpty,
   upsertProduct,
 } from "@/lib/db/products";
-import { UNITS, type Product, type Unit } from "@/lib/db/schema";
+import type { Product } from "@/lib/db/schema";
+import { BottomSheet } from "@/components/BottomSheet";
+import {
+  DownloadIcon,
+  PlusIcon,
+  SearchIcon,
+  TrashIcon,
+  UploadIcon,
+} from "@/components/Icons";
+import { ProductFormSheet } from "@/components/ProductFormSheet";
+import { Toast } from "@/components/Toast";
+
+interface ToastState {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}
 
 export default function ProductsPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [toast, setToast] = useState<ToastState | null>(null);
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [showForm, setShowForm] = useState(false);
-  const [name, setName] = useState("");
-  const [aliasesText, setAliasesText] = useState("");
-  const [unit, setUnit] = useState<Unit>("kilo");
-  const [price, setPrice] = useState("");
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Product | null>(null);
 
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
 
+  const showToast = useCallback(
+    (message: string, actionLabel?: string, onAction?: () => void) => {
+      setToast({ id: Date.now(), message, actionLabel, onAction });
+    },
+    [],
+  );
+
   const loadProducts = useCallback(async () => {
     try {
-      setLoading(true);
       await seedSampleProductsIfEmpty();
       const list = await getAllProducts();
       setProducts(list);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Failed to load products");
-    } finally {
-      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadProducts();
-  }, [loadProducts]);
-
-  const resetForm = () => {
-    setEditingId(null);
-    setName("");
-    setAliasesText("");
-    setUnit("kilo");
-    setPrice("");
-    setShowForm(false);
-  };
+    let active = true;
+    (async () => {
+      try {
+        await seedSampleProductsIfEmpty();
+        const list = await getAllProducts();
+        if (active) setProducts(list);
+      } catch (err: unknown) {
+        if (active) {
+          setError(err instanceof Error ? err.message : "Failed to load products");
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const startEdit = (p: Product) => {
-    setEditingId(p.id);
-    setName(p.name);
-    setAliasesText(p.aliases.join(", "));
-    setUnit(p.unit);
-    setPrice(String(p.price));
-    setShowForm(true);
-    setStatusMsg(null);
-    setError(null);
-  };
-
-  const handleSaveProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    setStatusMsg(null);
-
-    const parsedPrice = Number(price);
-    if (!name.trim()) {
-      setError("Product name is required.");
-      return;
-    }
-    if (!Number.isFinite(parsedPrice) || parsedPrice < 0) {
-      setError("Enter a valid non-negative price.");
-      return;
-    }
-
-    const aliases = aliasesText
-      .split(/[,;|]/)
-      .map((a) => a.trim())
-      .filter(Boolean);
-
-    await upsertProduct({
-      id: editingId ?? undefined,
-      name: name.trim(),
-      aliases,
-      unit,
-      price: parsedPrice,
-    });
-
-    setStatusMsg(editingId ? `Updated "${name.trim()}".` : `Added "${name.trim()}".`);
-    resetForm();
-    await loadProducts();
+    setEditing(p);
+    setFormOpen(true);
   };
 
   const handleDelete = async (p: Product) => {
-    if (!confirm(`Delete "${p.name}"?`)) return;
+    setError(null);
     await deleteProduct(p.id);
-    setStatusMsg(`Deleted "${p.name}".`);
-    await loadProducts();
+    setProducts((prev) => prev.filter((x) => x.id !== p.id));
+    showToast(`Deleted “${p.name}”`, "Undo", async () => {
+      await upsertProduct({
+        id: p.id,
+        name: p.name,
+        aliases: p.aliases,
+        unit: p.unit,
+        price: p.price,
+      });
+      await loadProducts();
+    });
   };
 
   const handleCsvFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -116,7 +110,6 @@ export default function ProductsPage() {
 
   const handleImportCsv = async () => {
     setError(null);
-    setStatusMsg(null);
     const result = parseProductsCsv(csvText);
     setCsvErrors(result.errors);
     if (result.products.length === 0) {
@@ -124,10 +117,10 @@ export default function ProductsPage() {
       return;
     }
     const count = await bulkImportProducts(result.products);
-    setStatusMsg(`Imported ${count} products.`);
     setCsvText("");
     setShowCsvImport(false);
     await loadProducts();
+    showToast(`Imported ${count} products`);
   };
 
   const handleExportCsv = () => {
@@ -141,107 +134,206 @@ export default function ProductsPage() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  const filtered = products.filter((p) => {
-    const q = search.trim().toLowerCase();
-    if (!q) return true;
-    return (
-      p.name.toLowerCase().includes(q) ||
-      p.aliases.some((a) => a.toLowerCase().includes(q))
-    );
-  });
+  const query = search.trim().toLowerCase();
+  const filtered = query
+    ? products.filter(
+        (p) =>
+          p.name.toLowerCase().includes(query) ||
+          p.aliases.some((a) => a.toLowerCase().includes(query)),
+      )
+    : products;
 
   return (
-    <main className="max-w-2xl mx-auto px-4 py-5 space-y-4">
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Products ({products.length})
-          </h1>
-          <p className="text-xs text-slate-500">
-            Hindi (Devanagari) &amp; English aliases improve voice matching.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            resetForm();
-            setShowForm(true);
-          }}
-          className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-2xs"
-        >
-          + Add Product
-        </button>
-      </div>
-
-      {/* Search & CSV Actions */}
-      <div className="flex flex-wrap gap-2">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search product or alias..."
-          className="flex-1 min-w-44 px-3.5 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
-        />
-        <button
-          type="button"
-          onClick={() => setShowCsvImport((v) => !v)}
-          className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
-        >
-          CSV Import
-        </button>
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          disabled={products.length === 0}
-          className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 disabled:opacity-40"
-        >
-          CSV Export
-        </button>
-      </div>
-
-      {error && (
-        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl p-3">
-          {error}
-        </div>
-      )}
-      {statusMsg && (
-        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 font-medium">
-          {statusMsg}
-        </div>
-      )}
-
-      {/* CSV Import Panel */}
-      {showCsvImport && (
-        <section className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 shadow-2xs">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">Import Products from CSV</h2>
-            <button
-              type="button"
-              onClick={() => setShowCsvImport(false)}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              Close
-            </button>
+    <>
+      <main className="max-w-2xl mx-auto px-4 pt-4 pb-24 md:pb-8 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-xl font-bold text-ink">
+              Products{" "}
+              <span className="text-base font-semibold text-muted">
+                ({products.length})
+              </span>
+            </h1>
+            <p className="text-sm text-muted mt-0.5">
+              Hindi &amp; English aliases improve voice matching. Tap a row to edit.
+            </p>
           </div>
-          <p className="text-xs text-slate-600">
-            Columns: <code className="bg-slate-100 px-1 rounded">name,aliases,unit,price</code>{" "}
-            (separate aliases with <code className="bg-slate-100 px-1 rounded">;</code>).
+          <button
+            type="button"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+            className="shrink-0 min-h-11 px-4 rounded-xl bg-brand text-white text-sm font-bold inline-flex items-center gap-1.5 hover:bg-brand-dark active:scale-[0.98] transition"
+          >
+            <PlusIcon className="w-4 h-4" />
+            Add
+          </button>
+        </div>
+
+        <div className="relative">
+          <SearchIcon className="w-5 h-5 text-muted absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search product or alias"
+            className="w-full h-12 pl-10 pr-3 text-base rounded-xl border border-line bg-card text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
+          />
+        </div>
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setShowCsvImport(true)}
+            className="flex-1 min-h-11 px-3 rounded-xl border border-line bg-card text-sm font-semibold text-ink inline-flex items-center justify-center gap-1.5 hover:bg-paper transition"
+          >
+            <UploadIcon className="w-4 h-4" />
+            Import CSV
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={products.length === 0}
+            className="flex-1 min-h-11 px-3 rounded-xl border border-line bg-card text-sm font-semibold text-ink inline-flex items-center justify-center gap-1.5 hover:bg-paper disabled:opacity-40 transition"
+          >
+            <DownloadIcon className="w-4 h-4" />
+            Export CSV
+          </button>
+        </div>
+
+        {error && (
+          <div className="text-sm text-danger bg-danger-soft border border-danger/20 rounded-2xl p-3">
+            {error}
+          </div>
+        )}
+
+        {loading ? (
+          <div className="space-y-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div
+                key={i}
+                className="h-16 rounded-2xl bg-card border border-line animate-pulse"
+              />
+            ))}
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="rounded-2xl bg-card border border-line px-4 py-10 text-center space-y-3">
+            <p className="text-base font-bold text-ink">
+              {products.length === 0 ? "No products yet" : "No matches"}
+            </p>
+            <p className="text-sm text-muted">
+              {products.length === 0
+                ? "Add your first product so voice orders can match it."
+                : `Nothing matches “${search.trim()}”. Try a Hindi or English alias.`}
+            </p>
+            {products.length === 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditing(null);
+                  setFormOpen(true);
+                }}
+                className="min-h-11 px-4 rounded-xl bg-brand text-white text-sm font-bold"
+              >
+                Add first product
+              </button>
+            )}
+          </div>
+        ) : (
+          <ul className="rounded-2xl bg-card border border-line shadow-sm divide-y divide-line overflow-hidden">
+            {filtered.map((p) => (
+              <li key={p.id} className="flex items-stretch">
+                <button
+                  type="button"
+                  onClick={() => startEdit(p)}
+                  className="flex-1 min-w-0 min-h-14 px-3.5 py-2.5 text-left flex items-center justify-between gap-3 hover:bg-paper/70 transition-colors"
+                >
+                  <span className="min-w-0">
+                    <span className="block text-[15px] font-bold text-ink truncate">
+                      {p.name}
+                    </span>
+                    {p.aliases.length > 0 && (
+                      <span className="block text-xs text-muted truncate">
+                        {p.aliases.slice(0, 4).join(", ")}
+                        {p.aliases.length > 4 ? ` +${p.aliases.length - 4}` : ""}
+                      </span>
+                    )}
+                  </span>
+                  <span className="shrink-0 text-xs font-bold px-2 py-1 rounded-lg bg-brand-soft text-brand-dark tabular-nums">
+                    ₹{p.price}/{p.unit}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(p)}
+                  aria-label={`Delete ${p.name}`}
+                  className="w-12 shrink-0 grid place-items-center text-muted hover:text-danger hover:bg-danger-soft active:bg-danger-soft transition-colors"
+                >
+                  <TrashIcon className="w-5 h-5" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </main>
+
+      {formOpen && (
+        <ProductFormSheet
+          key={editing?.id ?? "new"}
+          open
+          title={editing ? "Edit product" : "New product"}
+          submitLabel={editing ? "Save changes" : "Add product"}
+          initial={
+            editing
+              ? {
+                  name: editing.name,
+                  aliases: editing.aliases,
+                  unit: editing.unit,
+                  price: editing.price,
+                }
+              : undefined
+          }
+          onClose={() => setFormOpen(false)}
+          onSubmit={async (values) => {
+            const saved = await upsertProduct({ ...values, id: editing?.id });
+            setFormOpen(false);
+            await loadProducts();
+            showToast(
+              editing ? `Updated “${saved.name}”` : `Added “${saved.name}”`,
+            );
+          }}
+        />
+      )}
+
+      <BottomSheet
+        open={showCsvImport}
+        onClose={() => setShowCsvImport(false)}
+        title="Import products from CSV"
+      >
+        <div className="space-y-3">
+          <p className="text-sm text-muted">
+            Columns:{" "}
+            <code className="text-xs bg-paper px-1.5 py-0.5 rounded border border-line">
+              name,aliases,unit,price
+            </code>
+            . Separate aliases with <code className="text-xs">;</code>.
           </p>
           <input
             type="file"
             accept=".csv,text/csv"
             onChange={handleCsvFile}
-            className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:bg-slate-50 file:text-slate-700 file:font-medium"
+            className="block w-full text-sm text-muted file:mr-3 file:min-h-10 file:py-2 file:px-3 file:rounded-lg file:border file:border-line file:bg-paper file:text-ink file:text-sm file:font-semibold"
           />
           <textarea
-            rows={4}
+            rows={6}
             value={csvText}
             onChange={(e) => setCsvText(e.target.value)}
             placeholder={"name,aliases,unit,price\nCheeni,चीनी; cheeni; sugar,kilo,46"}
-            className="w-full text-xs font-mono p-3 rounded-xl border border-slate-300 bg-slate-50 text-slate-900 placeholder:text-slate-400"
+            className="w-full text-sm font-mono p-3 rounded-xl border border-line bg-paper text-ink placeholder:text-muted/60 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/25"
           />
           {csvErrors.length > 0 && (
-            <ul className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-2.5 space-y-0.5">
+            <ul className="text-sm text-brand-dark bg-brand-soft border border-brand/20 rounded-xl p-3 space-y-1">
               {csvErrors.map((err, i) => (
                 <li key={i}>{err}</li>
               ))}
@@ -251,142 +343,22 @@ export default function ProductsPage() {
             type="button"
             onClick={handleImportCsv}
             disabled={!csvText.trim()}
-            className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold disabled:opacity-40"
+            className="w-full h-12 rounded-xl bg-brand text-white text-sm font-bold disabled:opacity-40"
           >
-            Import Rows
+            Import rows
           </button>
-        </section>
-      )}
-
-      {/* Add / Edit Form */}
-      {showForm && (
-        <form
-          onSubmit={handleSaveProduct}
-          className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3 shadow-2xs"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-slate-900">
-              {editingId ? "Edit Product" : "New Product"}
-            </h2>
-            <button
-              type="button"
-              onClick={resetForm}
-              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
-            >
-              Cancel
-            </button>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Product Name
-              </label>
-              <input
-                type="text"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Cheeni"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900"
-              />
-            </div>
-            <div className="col-span-2">
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Aliases (comma-separated, Hindi &amp; English)
-              </label>
-              <input
-                type="text"
-                value={aliasesText}
-                onChange={(e) => setAliasesText(e.target.value)}
-                placeholder="e.g. चीनी, cheeni, sugar"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Unit
-              </label>
-              <select
-                value={unit}
-                onChange={(e) => setUnit(e.target.value as Unit)}
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900"
-              >
-                {UNITS.map((u) => (
-                  <option key={u} value={u}>
-                    {u}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Price (₹ / {unit})
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                required
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="46"
-                className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="w-full py-2.5 rounded-xl bg-blue-600 text-white text-sm font-bold hover:bg-blue-700"
-          >
-            {editingId ? "Save Changes" : "Add Product"}
-          </button>
-        </form>
-      )}
-
-      {/* Product List */}
-      {loading ? (
-        <div className="text-sm text-slate-500 py-8 text-center">Loading products…</div>
-      ) : filtered.length === 0 ? (
-        <div className="text-sm text-slate-500 py-8 text-center bg-white rounded-2xl border border-slate-200">
-          No matching products.
         </div>
-      ) : (
-        <ul className="divide-y divide-slate-100 bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-          {filtered.map((p) => (
-            <li key={p.id} className="p-3.5 flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-bold text-sm text-slate-900">{p.name}</span>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-slate-100 text-slate-700">
-                    ₹{p.price} / {p.unit}
-                  </span>
-                </div>
-                {p.aliases.length > 0 && (
-                  <div className="text-xs text-slate-500 truncate">
-                    {p.aliases.join(", ")}
-                  </div>
-                )}
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => startEdit(p)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDelete(p)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                >
-                  Delete
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+      </BottomSheet>
+
+      {toast && (
+        <Toast
+          key={toast.id}
+          message={toast.message}
+          actionLabel={toast.actionLabel}
+          onAction={toast.onAction}
+          onClose={() => setToast(null)}
+        />
       )}
-    </main>
+    </>
   );
 }
