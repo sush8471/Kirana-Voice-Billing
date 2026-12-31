@@ -31,3 +31,7 @@ export async function saveBill(
 export async function deleteBill(id: string): Promise<void> {
   await txPromise(STORE_BILLS, "readwrite", (s) => s.delete(id));
 }
+
+export async function restoreBill(bill: Bill): Promise<void> {
+  await txPromise(STORE_BILLS, "readwrite", (s) => s.put(bill));
+}
