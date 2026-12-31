@@ -1,9 +1,12 @@
-const APP_CACHE = "kirana-app-v1";
+const APP_CACHE = "kirana-app-v2";
 const PRECACHE_URLS = [
   "/",
   "/products",
   "/history",
   "/manifest.webmanifest",
+  "/icons/icon-192.png",
+  "/icons/icon-512.png",
+  "/icons/apple-touch-icon.png",
   "/workers/asr-worker.js",
   "/workers/asr-helper.js",
 ];
