@@ -1,0 +1,9 @@
+{
+  "name": "Kirana Voice Billing",
+  "short_name": "Kirana Bill",
+  "description": "Offline-capable Hindi & Hinglish voice billing for Indian shops",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#2563eb"
+}
