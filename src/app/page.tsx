@@ -63,25 +63,19 @@ export default function BillingPage() {
   const [unmatchedNotices, setUnmatchedNotices] = useState<string[]>([]);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
-  // Manual entry state
+  // Manual quick-add state
+  const [showManual, setShowManual] = useState(false);
   const [manualSearch, setManualSearch] = useState("");
-  const [manualProductId, setManualProductId] = useState("");
-  const [manualQty, setManualQty] = useState("1");
 
-  // Load IndexedDB products
   useEffect(() => {
     seedSampleProductsIfEmpty()
       .then(() => getAllProducts())
-      .then((list) => {
-        setProducts(list);
-        if (list.length > 0) setManualProductId(list[0].id);
-      })
+      .then((list) => setProducts(list))
       .catch((err: unknown) => {
         setAsrError(err instanceof Error ? err.message : "Failed to load products");
       });
   }, []);
 
-  // Init tinyasr Web Worker
   useEffect(() => {
     const client = new TinyAsrClient();
     clientRef.current = client;
@@ -305,7 +299,7 @@ export default function BillingPage() {
                 setMicWarning(err instanceof Error ? err.message : String(err));
               });
           } else if (heardSamples < 2 * 16000 + pcm.length) {
-            setMicWarning("Microphone appears muted. You can still add items manually below.");
+            setMicWarning("Microphone appears muted. You can still add items manually.");
           }
         }
         clientRef.current?.pushAudio(pcm);
@@ -328,17 +322,17 @@ export default function BillingPage() {
     } catch (err: unknown) {
       activeSessionRef.current = false;
       setIsRecording(false);
-      let msg = "Microphone unavailable. Use manual entry below.";
+      let msg = "Microphone unavailable. Use Manual Add below.";
       if (err instanceof DOMException) {
         if (err.name === "NotAllowedError" || err.name === "PermissionDeniedError") {
-          msg = "Microphone permission denied. Allow mic access in browser settings or use manual entry below.";
+          msg = "Microphone permission denied. Allow mic access or use Manual Add.";
         } else if (err.name === "NotFoundError") {
-          msg = "No microphone detected on this device. Use manual entry below.";
+          msg = "No microphone detected. Use Manual Add.";
         } else {
-          msg = `Microphone error (${err.message}). Use manual entry below.`;
+          msg = `Microphone error (${err.message}). Use Manual Add.`;
         }
       } else if (err instanceof Error) {
-        msg = `Mic unavailable (${err.message}). Use manual entry below.`;
+        msg = `Mic unavailable (${err.message}). Use Manual Add.`;
       }
       setMicWarning(msg);
     }
@@ -357,7 +351,6 @@ export default function BillingPage() {
     await clientRef.current?.stopSession();
     setIsFinishing(false);
 
-    // Ignore accidental short taps (< 250ms)
     if (durationMs < 250) {
       committedRef.current = [];
       setCommittedWords([]);
@@ -399,16 +392,6 @@ export default function BillingPage() {
     );
   };
 
-  const handleManualAdd = (e: React.FormEvent) => {
-    e.preventDefault();
-    const product = products.find((p) => p.id === manualProductId);
-    const qty = Number(manualQty);
-    if (!product || !Number.isFinite(qty) || qty <= 0) return;
-    addOrIncrementItem(product, qty);
-    setManualQty("1");
-    setSaveMessage(null);
-  };
-
   const total = useMemo(
     () => roundMoney(billItems.reduce((sum, i) => sum + i.lineTotal, 0)),
     [billItems],
@@ -424,12 +407,12 @@ export default function BillingPage() {
     setTailWords([]);
     setAmbiguousQueue([]);
     setUnmatchedNotices([]);
-    setSaveMessage(`Saved bill of ₹${saved.total.toFixed(2)} (${saved.items.length} items).`);
+    setSaveMessage(`Saved bill ₹${saved.total.toFixed(2)} (${saved.items.length} items)`);
   };
 
   const filteredManualProducts = useMemo(() => {
     const q = manualSearch.trim().toLowerCase();
-    if (!q) return products;
+    if (!q) return products.slice(0, 12);
     return products.filter(
       (p) =>
         p.name.toLowerCase().includes(q) ||
@@ -442,10 +425,10 @@ export default function BillingPage() {
   const tailText = formatAsrWords(tailWords);
 
   return (
-    <main className="max-w-xl mx-auto px-4 py-4 pb-28 space-y-4">
-      {/* ASR Status */}
+    <main className="max-w-2xl mx-auto px-4 pt-4 pb-44 space-y-3.5">
+      {/* Model Download Progress / Engine Ready Pill */}
       {!engineInfo && !asrError && (
-        <div className="rounded-xl bg-white border border-slate-200 p-3 space-y-1.5 shadow-sm">
+        <div className="rounded-2xl bg-white border border-slate-200 p-3.5 space-y-2 shadow-2xs">
           <div className="flex justify-between text-xs font-medium text-slate-700">
             <span>{dlStage}</span>
             {dlProgress && dlProgress.total > 1 && (
@@ -454,7 +437,7 @@ export default function BillingPage() {
               </span>
             )}
           </div>
-          <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
             <div
               className="h-full bg-blue-600 transition-all"
               style={{
@@ -469,33 +452,51 @@ export default function BillingPage() {
       )}
 
       {asrError && (
-        <div className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl p-3">
-          Voice engine error: {asrError}. Manual billing still works below.
+        <div className="text-xs text-red-800 bg-red-50 border border-red-200 rounded-xl p-3">
+          Voice engine error: {asrError}. Manual billing still works.
         </div>
       )}
       {micWarning && (
-        <div className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+        <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl p-3">
           {micWarning}
         </div>
       )}
       {saveMessage && (
-        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 font-medium">
-          {saveMessage}
+        <div className="text-xs text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-3 font-semibold flex items-center justify-between">
+          <span>{saveMessage}</span>
+          <button
+            type="button"
+            onClick={() => setSaveMessage(null)}
+            className="text-emerald-700 hover:text-emerald-950"
+          >
+            ✕
+          </button>
         </div>
       )}
 
-      {/* Live Transcript */}
-      <section className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-1.5">
-        <div className="flex items-center justify-between text-[11px] font-medium uppercase tracking-wider text-slate-500">
-          <span>Live Transcript</span>
+      {/* Compact Live Transcript Strip */}
+      <section className="rounded-2xl bg-white border border-slate-200 px-4 py-3 shadow-2xs">
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-500 mb-1">
+          <div className="flex items-center gap-1.5">
+            <span
+              className={`inline-block w-2 h-2 rounded-full ${
+                isRecording
+                  ? "bg-red-500 animate-ping"
+                  : engineInfo
+                    ? "bg-emerald-500"
+                    : "bg-amber-400"
+              }`}
+            />
+            <span>Voice Transcript</span>
+          </div>
           {isRecording && (
-            <span className="text-red-600 animate-pulse">
-              ● Listening {(elapsedMs / 1000).toFixed(1)}s
+            <span className="text-red-600 font-bold">
+              Listening {(elapsedMs / 1000).toFixed(1)}s
             </span>
           )}
           {isFinishing && <span className="text-blue-600">Parsing…</span>}
         </div>
-        <div className="min-h-14 text-base leading-relaxed text-slate-900">
+        <div className="min-h-10 text-base leading-snug text-slate-900">
           {committedText || openText || tailText ? (
             <>
               <span>{committedText}</span>
@@ -504,55 +505,27 @@ export default function BillingPage() {
             </>
           ) : (
             <span className="text-sm text-slate-400">
-              Hold the mic button and speak an order (e.g. &ldquo;do kilo cheeni, ek Parle-G&rdquo;)
+              Hold the mic button below &amp; say e.g. &ldquo;do kilo cheeni, ek Parle-G&rdquo;
             </span>
           )}
         </div>
       </section>
 
-      {/* Hold-to-Talk Button */}
-      <button
-        type="button"
-        disabled={!engineInfo || isFinishing}
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          startRecording();
-        }}
-        onPointerUp={(e) => {
-          e.preventDefault();
-          stopRecording();
-        }}
-        onPointerCancel={() => stopRecording()}
-        className={`w-full py-4 rounded-2xl text-base font-semibold shadow-md select-none touch-none transition-transform active:scale-[0.98] disabled:opacity-50 ${
-          isRecording
-            ? "bg-red-600 text-white ring-4 ring-red-200"
-            : "bg-blue-600 text-white hover:bg-blue-700"
-        }`}
-      >
-        {!engineInfo
-          ? "Preparing Voice Engine…"
-          : isRecording
-            ? "Release to Add Items"
-            : isFinishing
-              ? "Processing…"
-              : "Hold to Speak Order"}
-      </button>
-
-      {/* Disambiguation Prompts (Never Guess) */}
+      {/* Disambiguation Prompts */}
       {ambiguousQueue.length > 0 && (
-        <section className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5">
-          <div className="text-xs font-semibold text-amber-900">
+        <section className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5">
+          <div className="text-xs font-bold text-amber-900 uppercase tracking-wider">
             Clarify Item ({ambiguousQueue.length})
           </div>
           {ambiguousQueue.map((prompt) => (
             <div
               key={prompt.id}
-              className="bg-white rounded-lg border border-amber-200 p-2.5 space-y-2"
+              className="bg-white rounded-xl border border-amber-200 p-3 space-y-2"
             >
-              <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs text-slate-700">
                 <span>
-                  Heard: <strong>&ldquo;{prompt.rawClause}&rdquo;</strong> (qty {prompt.quantity}
+                  Heard: <strong className="text-slate-900">&ldquo;{prompt.rawClause}&rdquo;</strong>{" "}
+                  (qty {prompt.quantity}
                   {prompt.spokenUnit ? ` ${prompt.spokenUnit}` : ""})
                 </span>
                 <button
@@ -560,7 +533,7 @@ export default function BillingPage() {
                   onClick={() =>
                     setAmbiguousQueue((prev) => prev.filter((p) => p.id !== prompt.id))
                   }
-                  className="text-slate-400 hover:text-slate-700"
+                  className="text-slate-500 hover:text-slate-900 font-medium"
                 >
                   Skip
                 </button>
@@ -571,9 +544,9 @@ export default function BillingPage() {
                     key={c.product.id}
                     type="button"
                     onClick={() => resolveAmbiguous(prompt, c.product)}
-                    className="px-2.5 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-medium"
+                    className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-semibold border border-amber-300"
                   >
-                    {c.product.name} (₹{c.product.price}/{c.product.unit})
+                    {c.product.name} · ₹{c.product.price}/{c.product.unit}
                   </button>
                 ))}
               </div>
@@ -584,49 +557,90 @@ export default function BillingPage() {
 
       {/* Unmatched Speech Notice */}
       {unmatchedNotices.length > 0 && (
-        <section className="rounded-xl bg-slate-100 border border-slate-200 p-3 text-xs text-slate-700 space-y-1">
-          <div className="flex items-center justify-between font-semibold">
-            <span>Could not match:</span>
-            <button
-              type="button"
-              onClick={() => setUnmatchedNotices([])}
-              className="text-slate-500 hover:text-slate-800"
-            >
-              Dismiss
-            </button>
-          </div>
-          <p>{unmatchedNotices.join(" · ")} — add manually below if needed.</p>
+        <section className="rounded-2xl bg-slate-100 border border-slate-200 p-3 text-xs text-slate-700 flex items-center justify-between gap-2">
+          <span>
+            <strong>Not matched:</strong> {unmatchedNotices.join(" · ")}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUnmatchedNotices([])}
+            className="text-slate-600 font-semibold hover:text-slate-900 shrink-0"
+          >
+            Dismiss
+          </button>
         </section>
       )}
 
-      {/* Current Bill Items */}
-      <section className="rounded-xl bg-white border border-slate-200 shadow-sm overflow-hidden">
-        <div className="px-3.5 py-2.5 border-b border-slate-100 flex items-center justify-between">
-          <h2 className="text-sm font-semibold">Current Bill ({billItems.length})</h2>
-          {billItems.length > 0 && (
+      {/* Current Bill Card (Hero) */}
+      <section className="rounded-2xl bg-white border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="px-4 py-3 border-b border-slate-100 flex items-center justify-between bg-slate-50/70">
+          <h2 className="text-sm font-bold text-slate-900">
+            Current Bill ({billItems.length})
+          </h2>
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setBillItems([])}
-              className="text-xs text-red-600 hover:underline"
+              onClick={() => setShowManual((v) => !v)}
+              className="text-xs font-semibold text-blue-600 hover:text-blue-800"
             >
-              Clear Bill
+              {showManual ? "Hide Manual Add" : "+ Add Manually"}
             </button>
-          )}
+            {billItems.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setBillItems([])}
+                className="text-xs font-semibold text-red-600 hover:text-red-800"
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
 
+        {/* Collapsible Quick Manual Add */}
+        {showManual && (
+          <div className="p-3 bg-blue-50/50 border-b border-slate-200 space-y-2">
+            <input
+              type="search"
+              value={manualSearch}
+              onChange={(e) => setManualSearch(e.target.value)}
+              placeholder="Search product to tap & add (e.g. cheeni, Parle-G)…"
+              className="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+              {filteredManualProducts.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => {
+                    addOrIncrementItem(p, 1);
+                    setSaveMessage(null);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-blue-400 hover:bg-blue-50 text-xs font-medium text-slate-800 shadow-2xs"
+                >
+                  + {p.name} <span className="text-slate-500">₹{p.price}/{p.unit}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {billItems.length === 0 ? (
-          <div className="p-6 text-center text-xs text-slate-400">
-            No items yet. Speak an order or add manually below.
+          <div className="py-10 px-4 text-center space-y-1.5">
+            <p className="text-sm font-medium text-slate-500">No items in bill yet</p>
+            <p className="text-xs text-slate-400">
+              Speak an order or tap <strong>+ Add Manually</strong> above
+            </p>
           </div>
         ) : (
           <ul className="divide-y divide-slate-100">
             {billItems.map((item) => (
               <li
                 key={item.productId}
-                className="p-3 flex items-center justify-between gap-2"
+                className="px-4 py-3 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-semibold text-slate-900 truncate">
+                  <div className="text-sm font-bold text-slate-900 truncate">
                     {item.name}
                   </div>
                   <div className="text-xs text-slate-500">
@@ -634,13 +648,14 @@ export default function BillingPage() {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1">
                   <button
                     type="button"
+                    aria-label={`Decrease ${item.name}`}
                     onClick={() => updateItemQty(item.productId, item.quantity - 0.5)}
-                    className="w-7 h-7 rounded-md border border-slate-200 text-sm font-semibold hover:bg-slate-50"
+                    className="w-9 h-9 rounded-lg border border-slate-300 bg-slate-50 text-slate-800 text-base font-bold hover:bg-slate-100 active:bg-slate-200"
                   >
-                    -
+                    −
                   </button>
                   <input
                     type="number"
@@ -650,25 +665,26 @@ export default function BillingPage() {
                     onChange={(e) =>
                       updateItemQty(item.productId, Number(e.target.value))
                     }
-                    className="w-16 text-center text-sm font-medium py-1 rounded-md border border-slate-200"
+                    className="w-14 h-9 text-center text-sm font-bold text-slate-900 bg-white rounded-lg border border-slate-300"
                   />
                   <button
                     type="button"
+                    aria-label={`Increase ${item.name}`}
                     onClick={() => updateItemQty(item.productId, item.quantity + 0.5)}
-                    className="w-7 h-7 rounded-md border border-slate-200 text-sm font-semibold hover:bg-slate-50"
+                    className="w-9 h-9 rounded-lg border border-slate-300 bg-slate-50 text-slate-800 text-base font-bold hover:bg-slate-100 active:bg-slate-200"
                   >
                     +
                   </button>
                 </div>
 
-                <div className="w-20 text-right">
-                  <div className="text-sm font-semibold">
+                <div className="w-20 text-right shrink-0">
+                  <div className="text-sm font-bold text-slate-900">
                     ₹{item.lineTotal.toFixed(2)}
                   </div>
                   <button
                     type="button"
                     onClick={() => updateItemQty(item.productId, 0)}
-                    className="text-[11px] text-red-500 hover:underline"
+                    className="text-[11px] font-medium text-red-600 hover:underline"
                   >
                     Remove
                   </button>
@@ -679,77 +695,64 @@ export default function BillingPage() {
         )}
       </section>
 
-      {/* Manual Item Entry Fallback */}
-      <form
-        onSubmit={handleManualAdd}
-        className="rounded-xl bg-white border border-slate-200 p-3.5 shadow-sm space-y-2.5"
-      >
-        <div className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
-          Manual Add
-        </div>
-        <input
-          type="search"
-          value={manualSearch}
-          onChange={(e) => {
-            setManualSearch(e.target.value);
-            const firstMatch = products.find(
-              (p) =>
-                p.name.toLowerCase().includes(e.target.value.toLowerCase()) ||
-                p.aliases.some((a) =>
-                  a.toLowerCase().includes(e.target.value.toLowerCase()),
-                ),
-            );
-            if (firstMatch) setManualProductId(firstMatch.id);
-          }}
-          placeholder="Filter product..."
-          className="w-full px-3 py-1.5 text-sm rounded-lg border border-slate-200"
-        />
-        <div className="flex gap-2">
-          <select
-            value={manualProductId}
-            onChange={(e) => setManualProductId(e.target.value)}
-            className="flex-1 min-w-0 px-2.5 py-2 text-sm rounded-lg border border-slate-200 bg-white"
-          >
-            {filteredManualProducts.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} (₹{p.price}/{p.unit})
-              </option>
-            ))}
-          </select>
-          <input
-            type="number"
-            step="any"
-            min="0.01"
-            value={manualQty}
-            onChange={(e) => setManualQty(e.target.value)}
-            className="w-20 px-2.5 py-2 text-sm rounded-lg border border-slate-200 text-center"
-          />
-          <button
-            type="submit"
-            disabled={!manualProductId}
-            className="px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
-          >
-            Add
-          </button>
-        </div>
-      </form>
-
-      {/* Sticky Total & Save Bar */}
-      <div className="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 px-4 py-3 z-20">
-        <div className="max-w-xl mx-auto flex items-center justify-between gap-4">
-          <div>
-            <div className="text-xs text-slate-500">Total</div>
-            <div className="text-xl font-bold text-slate-900">
-              ₹{total.toFixed(2)}
+      {/* Thumb-Zone Bottom Dock: Total + Save + Hold-to-Speak */}
+      <div className="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-4 pt-2.5 pb-3.5 z-20 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]">
+        <div className="max-w-2xl mx-auto space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <span className="text-xs font-medium text-slate-500 uppercase tracking-wider">
+                Total
+              </span>
+              <div className="text-2xl font-extrabold text-slate-900 leading-none">
+                ₹{total.toFixed(2)}
+              </div>
             </div>
+            <button
+              type="button"
+              disabled={billItems.length === 0}
+              onClick={handleSaveBill}
+              className="px-6 py-2.5 rounded-xl bg-emerald-600 text-white text-sm font-bold shadow-sm hover:bg-emerald-700 disabled:bg-slate-200 disabled:text-slate-400 transition-colors"
+            >
+              Save Bill
+            </button>
           </div>
+
           <button
             type="button"
-            disabled={billItems.length === 0}
-            onClick={handleSaveBill}
-            className="px-6 py-3 rounded-xl bg-emerald-600 text-white text-sm font-semibold shadow-sm hover:bg-emerald-700 disabled:opacity-40"
+            disabled={!engineInfo || isFinishing}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              startRecording();
+            }}
+            onPointerUp={(e) => {
+              e.preventDefault();
+              stopRecording();
+            }}
+            onPointerCancel={() => stopRecording()}
+            className={`w-full py-3.5 rounded-2xl text-base font-bold shadow-md select-none touch-none flex items-center justify-center gap-2 transition-all active:scale-[0.99] disabled:bg-slate-200 disabled:text-slate-400 ${
+              isRecording
+                ? "bg-red-600 text-white ring-4 ring-red-200"
+                : "bg-blue-600 text-white hover:bg-blue-700"
+            }`}
           >
-            Save Bill
+            <svg
+              className="w-5 h-5 shrink-0"
+              fill="currentColor"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a1 1 0 1 1 2 0 7 7 0 0 1-6 6.93V20h3a1 1 0 1 1 0 2H8a1 1 0 1 1 0-2h3v-2.07A7 7 0 0 1 5 11a1 1 0 1 1 2 0 5 5 0 0 0 10 0Z" />
+            </svg>
+            <span>
+              {!engineInfo
+                ? "Preparing Voice Engine…"
+                : isRecording
+                  ? "Release to Add Items"
+                  : isFinishing
+                    ? "Processing…"
+                    : "Hold to Speak Order"}
+            </span>
           </button>
         </div>
       </div>

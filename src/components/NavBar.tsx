@@ -26,29 +26,33 @@ export function NavBar() {
   }, []);
 
   return (
-    <nav className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200">
-      <div className="max-w-xl mx-auto px-4 h-13 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <Link href="/" className="font-bold text-base tracking-tight text-slate-900">
+    <nav className="sticky top-0 z-30 bg-white border-b border-slate-200 shadow-2xs">
+      <div className="max-w-2xl mx-auto px-4 h-14 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Link
+            href="/"
+            className="font-bold text-base tracking-tight text-slate-900 truncate"
+          >
             Kirana Voice Bill
           </Link>
           {offline && (
-            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-200">
+            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 shrink-0">
               Offline
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1">
+
+        <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl shrink-0">
           {NAV_ITEMS.map((item) => {
             const active = pathname === item.href;
             return (
               <Link
                 key={item.href}
                 href={item.href}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-semibold transition-all ${
                   active
-                    ? "bg-blue-600 text-white"
-                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                    ? "bg-white text-blue-600 shadow-2xs"
+                    : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {item.label}
