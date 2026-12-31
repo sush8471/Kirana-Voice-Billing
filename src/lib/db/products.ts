@@ -85,9 +85,19 @@ export async function bulkImportProducts(
   });
 }
 
-export async function seedSampleProductsIfEmpty(): Promise<boolean> {
-  const existing = await getAllProducts();
-  if (existing.length > 0) return false;
-  await bulkImportProducts(SAMPLE_PRODUCTS);
-  return true;
+let seedPromise: Promise<boolean> | null = null;
+
+export function seedSampleProductsIfEmpty(): Promise<boolean> {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const existing = await getAllProducts();
+      if (existing.length > 0) return false;
+      await bulkImportProducts(SAMPLE_PRODUCTS);
+      return true;
+    })().catch((err: unknown) => {
+      seedPromise = null;
+      throw err;
+    });
+  }
+  return seedPromise;
 }
