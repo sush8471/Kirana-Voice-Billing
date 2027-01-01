@@ -4,14 +4,17 @@ import React, { useCallback, useEffect, useState } from "react";
 import { exportProductsCsv, parseProductsCsv } from "@/lib/db/csv";
 import {
   bulkImportProducts,
+  clearProducts,
   deleteProduct,
   getAllProducts,
+  restoreProducts,
   seedSampleProductsIfEmpty,
   upsertProduct,
 } from "@/lib/db/products";
 import type { Product } from "@/lib/db/schema";
 import { BottomSheet } from "@/components/BottomSheet";
 import {
+  AlertIcon,
   DownloadIcon,
   PlusIcon,
   SearchIcon,
@@ -41,6 +44,9 @@ export default function ProductsPage() {
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvText, setCsvText] = useState("");
   const [csvErrors, setCsvErrors] = useState<string[]>([]);
+
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
+  const [clearing, setClearing] = useState(false);
 
   const showToast = useCallback(
     (message: string, actionLabel?: string, onAction?: () => void) => {
@@ -123,6 +129,26 @@ export default function ProductsPage() {
     showToast(`Imported ${count} products`);
   };
 
+  const handleClearAll = async () => {
+    if (products.length === 0) return;
+    setError(null);
+    setClearing(true);
+    try {
+      const previous = products;
+      await clearProducts();
+      setProducts([]);
+      setShowClearConfirm(false);
+      showToast(`Removed all ${previous.length} products`, "Undo", async () => {
+        await restoreProducts(previous);
+        await loadProducts();
+      });
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Failed to remove products");
+    } finally {
+      setClearing(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const csv = exportProductsCsv(products);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -201,6 +227,17 @@ export default function ProductsPage() {
             Export CSV
           </button>
         </div>
+
+        {products.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setShowClearConfirm(true)}
+            className="w-full min-h-11 px-3 rounded-xl border border-danger/20 bg-danger-soft/50 text-sm font-semibold text-danger inline-flex items-center justify-center gap-1.5 hover:bg-danger-soft transition"
+          >
+            <TrashIcon className="w-4 h-4" />
+            Remove all CSV products
+          </button>
+        )}
 
         {error && (
           <div className="text-sm text-danger bg-danger-soft border border-danger/20 rounded-2xl p-3">
@@ -347,6 +384,42 @@ export default function ProductsPage() {
           >
             Import rows
           </button>
+        </div>
+      </BottomSheet>
+
+      <BottomSheet
+        open={showClearConfirm}
+        onClose={() => {
+          if (!clearing) setShowClearConfirm(false);
+        }}
+        title="Remove all CSV products?"
+      >
+        <div className="space-y-3">
+          <div className="flex items-start gap-2 text-sm text-danger bg-danger-soft border border-danger/20 rounded-xl p-3">
+            <AlertIcon className="w-5 h-5 shrink-0 mt-0.5" />
+            <span>
+              This will delete all {products.length} products from your catalog,
+              including CSV-imported ones. You can Undo right after.
+            </span>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setShowClearConfirm(false)}
+              disabled={clearing}
+              className="flex-1 h-12 rounded-xl border border-line bg-card text-sm font-semibold text-ink hover:bg-paper disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleClearAll}
+              disabled={clearing || products.length === 0}
+              className="flex-1 h-12 rounded-xl bg-danger text-white text-sm font-bold hover:bg-danger/90 disabled:opacity-50"
+            >
+              {clearing ? "Removing…" : "Remove all"}
+            </button>
+          </div>
         </div>
       </BottomSheet>
 

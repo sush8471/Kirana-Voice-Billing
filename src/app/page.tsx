@@ -331,10 +331,14 @@ export default function BillingPage() {
       const actions = parseOrderTranscript(transcript, catalog);
       const newAmbiguous: AmbiguousPrompt[] = [];
       const newUnmatched: UnmatchedNotice[] = [];
+      const addedLabels: string[] = [];
 
       for (const act of actions) {
         if (act.type === "add") {
           addOrIncrementItem(act.product, act.effectiveQuantity);
+          addedLabels.push(
+            `${act.product.name} × ${roundQty(act.effectiveQuantity)}`,
+          );
         } else if (act.type === "ambiguous") {
           const candidates = dedupeCandidates(act.candidates);
           if (candidates.length === 1) {
@@ -346,6 +350,7 @@ export default function BillingPage() {
                 chosen.unit,
               ) ?? act.quantity;
             addOrIncrementItem(chosen, qty);
+            addedLabels.push(`${chosen.name} × ${roundQty(qty)}`);
           } else {
             newAmbiguous.push({
               id: makeId(),
@@ -450,8 +455,13 @@ export default function BillingPage() {
           return deduped.slice(-8);
         });
       }
+      if (addedLabels.length === 1) {
+        showToast(`Added ${addedLabels[0]}`);
+      } else if (addedLabels.length > 1) {
+        showToast(`Added ${addedLabels.length} items to bill`);
+      }
     },
-    [products, addOrIncrementItem],
+    [products, addOrIncrementItem, showToast],
   );
 
   const startRecording = useCallback(async () => {
@@ -517,6 +527,9 @@ export default function BillingPage() {
       recordingStartRef.current = performance.now();
       setIsRecording(true);
       vibrate(12);
+      showToast(
+        "Tip: keep holding 1–2 seconds after speaking for accurate input",
+      );
     } catch (err: unknown) {
       activeSessionRef.current = false;
       sessionStartedRef.current = false;
@@ -535,7 +548,7 @@ export default function BillingPage() {
       }
       setMicWarning(msg);
     }
-  }, [engineInfo, isFinishing, contextDescription]);
+  }, [engineInfo, isFinishing, contextDescription, showToast]);
 
   const stopRecording = useCallback(async () => {
     if (!activeSessionRef.current) return;
@@ -582,6 +595,7 @@ export default function BillingPage() {
       prompt.quantity;
     addOrIncrementItem(chosen, qty);
     setAmbiguousQueue((prev) => prev.filter((p) => p.id !== prompt.id));
+    showToast(`Added ${chosen.name} × ${roundQty(qty)}`);
   };
 
   const skipAmbiguous = () => {
@@ -655,7 +669,10 @@ export default function BillingPage() {
     const list = await getAllProducts();
     setProducts(list);
     setPendingClause(null);
-    if (!clause) return;
+    if (!clause) {
+      showToast(`Added “${values.name}” to products`);
+      return;
+    }
     setUnmatchedNotices((prev) => prev.filter((n) => n.clause !== clause));
     applyParsedTranscript(clause, list);
     showToast(`Added “${values.name}” to products`);
@@ -849,7 +866,10 @@ export default function BillingPage() {
                       <button
                         key={p.id}
                         type="button"
-                        onClick={() => addOrIncrementItem(p, 1)}
+                        onClick={() => {
+                          addOrIncrementItem(p, 1);
+                          showToast(`Added ${p.name} × 1`);
+                        }}
                         className="min-h-11 px-3 py-2 rounded-xl bg-paper border border-line flex items-center justify-between gap-2 text-left text-sm font-semibold text-ink hover:border-brand active:scale-[0.98] transition"
                       >
                         <span className="truncate">{p.name}</span>
@@ -937,7 +957,7 @@ export default function BillingPage() {
       </main>
 
       {toast && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+9.5rem)] md:bottom-[10rem] z-40 w-[calc(100%-2rem)] max-w-md animate-fade-in">
+        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+9.5rem)] md:bottom-[10rem] z-[60] w-[calc(100%-2rem)] max-w-md animate-fade-in">
           <div className="flex items-center justify-between gap-3 rounded-xl bg-ink text-white px-4 py-2.5 shadow-xl text-sm">
             <span className="flex items-center gap-2 min-w-0 break-words">
               <CheckIcon className="w-4 h-4 shrink-0 text-leaf-soft" />
@@ -1140,7 +1160,10 @@ export default function BillingPage() {
                 <button
                   key={p.id}
                   type="button"
-                  onClick={() => addOrIncrementItem(p, 1)}
+                  onClick={() => {
+                    addOrIncrementItem(p, 1);
+                    showToast(`Added ${p.name} × 1`);
+                  }}
                   className="w-full min-h-14 px-3 py-2 rounded-xl bg-paper border border-line hover:border-brand active:scale-[0.99] flex items-center justify-between gap-3 text-left transition"
                 >
                   <span className="min-w-0">

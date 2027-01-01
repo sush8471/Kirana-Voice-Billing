@@ -101,3 +101,20 @@ export function seedSampleProductsIfEmpty(): Promise<boolean> {
   }
   return seedPromise;
 }
+
+export async function clearProducts(): Promise<void> {
+  await txPromise(STORE_PRODUCTS, "readwrite", (s) => s.clear());
+}
+
+export async function restoreProducts(products: Product[]): Promise<void> {
+  if (products.length === 0) return;
+  const db = await openDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_PRODUCTS, "readwrite");
+    const store = tx.objectStore(STORE_PRODUCTS);
+    for (const p of products) store.put(p);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error("Restore failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("Restore aborted"));
+  });
+}
