@@ -957,7 +957,7 @@ export default function BillingPage() {
       </main>
 
       {toast && (
-        <div className="fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+9.5rem)] md:bottom-[10rem] z-[60] w-[calc(100%-2rem)] max-w-md animate-fade-in">
+        <div className="fixed inset-x-4 mx-auto top-[4.5rem] z-[60] max-w-md animate-toast-in">
           <div className="flex items-center justify-between gap-3 rounded-xl bg-ink text-white px-4 py-2.5 shadow-xl text-sm">
             <span className="flex items-center gap-2 min-w-0 break-words">
               <CheckIcon className="w-4 h-4 shrink-0 text-leaf-soft" />

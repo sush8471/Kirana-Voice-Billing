@@ -16,7 +16,7 @@ export function Toast({
   actionLabel,
   onAction,
   onClose,
-  className = "fixed left-1/2 -translate-x-1/2 bottom-[calc(var(--tabbar-h)+var(--safe-bottom)+1rem)] md:bottom-6 z-40 w-[calc(100%-2rem)] max-w-md",
+  className = "fixed inset-x-4 mx-auto top-[4.5rem] z-40 max-w-md",
 }: ToastProps) {
   useEffect(() => {
     const timer = setTimeout(onClose, 6000);
@@ -24,7 +24,7 @@ export function Toast({
   }, [onClose]);
 
   return (
-    <div className={`${className} animate-fade-in`}>
+    <div className={`${className} animate-toast-in`}>
       <div className="flex items-center justify-between gap-3 rounded-xl bg-ink text-white px-4 py-2.5 shadow-xl text-sm">
         <span className="flex items-center gap-2 min-w-0 break-words">
           <CheckIcon className="w-4 h-4 shrink-0 text-leaf-soft" />
